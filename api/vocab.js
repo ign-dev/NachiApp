@@ -79,10 +79,9 @@ Devuelve ÚNICAMENTE un objeto JSON válido (sin markdown ni texto extra) con es
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
-            temperature: 0.7,
-            responseMimeType: 'application/json',
-            thinkingConfig: { thinkingBudget: 0 }
-          }
+          temperature: 0.7,
+          responseMimeType: 'application/json'
+        }
         })
       }
     );
