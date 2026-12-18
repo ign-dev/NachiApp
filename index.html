@@ -1734,87 +1734,19 @@
      * más referencial para el tema de interés ingresado por el usuario.
      */
     async function fetchTopicVocabularyFromAI(topicName, level, excludeWords = []) {
-      const apiKey = "";
-      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
-
-      const isExpanding = excludeWords.length > 0;
-      const targetWordCount = isExpanding ? 15 : 24;
-
-      const systemPrompt = `Eres un profesor experto de inglés y lexicógrafo especializado en español-inglés.
-Tu tarea es investigar y recopilar vocabulario en inglés auténtico, útil y altamente referencial para el tema de interés que pida el usuario.
-Reglas estrictas:
-1. Cada tarjeta debe tener una palabra o expresión clave en inglés ("front"), su categoría gramatical en español ("partOfSpeech"), su transcripción IPA ("ipa"), una traducción natural y precisa al español ("back"), sinónimos en inglés ("synonyms"), una oración de ejemplo realista en inglés contextualizada al tema ("exampleEn"), su traducción al español ("exampleEs"), y una breve nota práctica en español ("notes").
-2. Evita palabras demasiado genéricas que no aporten al tema. Prioriza términos que realmente usará alguien estudiando o trabajando en esa área.
-3. Organiza las palabras en ${isExpanding ? '1 mazo' : '2 mazos temáticos complementarios'} en español con nombres claros.`;
-
-      const exclusionNote = isExpanding
-        ? `\nIMPORTANTE: NO repitas ninguna de estas palabras que el usuario ya tiene: ${excludeWords.slice(0, 80).join(', ')}.`
-        : '';
-
-      const userPrompt = `Tema de interés del usuario: "${topicName}".
-Nivel objetivo: ${level}.
-Genera exactamente ${targetWordCount} flashcards de vocabulario en inglés altamente referenciales para este tema${isExpanding ? ' en 1 mazo adicional' : ' repartidas en 2 mazos temáticos (12 tarjetas por mazo)'}.${exclusionNote}`;
-
-      const payload = {
-        contents: [{ parts: [{ text: userPrompt }] }],
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        generationConfig: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT",
-            properties: {
-              topicTitle: { type: "STRING" },
-              topicDescription: { type: "STRING" },
-              emoji: { type: "STRING" },
-              decks: {
-                type: "ARRAY",
-                items: {
-                  type: "OBJECT",
-                  properties: {
-                    name: { type: "STRING" },
-                    description: { type: "STRING" },
-                    cards: {
-                      type: "ARRAY",
-                      items: {
-                        type: "OBJECT",
-                        properties: {
-                          front: { type: "STRING" },
-                          partOfSpeech: { type: "STRING" },
-                          ipa: { type: "STRING" },
-                          back: { type: "STRING" },
-                          synonyms: { type: "STRING" },
-                          exampleEn: { type: "STRING" },
-                          exampleEs: { type: "STRING" },
-                          notes: { type: "STRING" }
-                        },
-                        required: ["front", "partOfSpeech", "ipa", "back", "synonyms", "exampleEn", "exampleEs", "notes"]
-                      }
-                    }
-                  },
-                  required: ["name", "description", "cards"]
-                }
-              }
-            },
-            required: ["topicTitle", "topicDescription", "emoji", "decks"]
-          }
-        }
-      };
-
-      const response = await fetchWithRetry(apiUrl, {
+      const response = await fetch('/api/vocab', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify({ topicName, level, excludeWords })
       });
 
-      const result = await response.json();
-      const rawJson = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!rawJson) throw new Error('No se recibió contenido del servicio.');
-      return JSON.parse(rawJson);
-    }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || `Error del servidor (${response.status})`);
+      }
 
-    /**
-     * Crea un tema personalizado, busca su vocabulario referencial y lo activa.
-     */
+      return data;
+    }
     async function handleCreateCustomInterest(event) {
       event.preventDefault();
       const topic = (customInterestUI.topicInput || '').trim();
