@@ -45,9 +45,9 @@ ${avoidClause}
 
 Devuelve ÚNICAMENTE un objeto JSON válido (sin markdown ni texto extra) con esta estructura exacta:
 {
-  "description": "Descripción breve del tema en español",
-  "tagline": "Subtítulo corto y atractivo en español",
-  "icon": "un único emoji representativo del tema",
+  "topicTitle": "Título corto y claro del tema en español",
+  "emoji": "un único emoji representativo del tema",
+  "topicDescription": "Descripción breve del tema en español",
   "decks": [
     {
       "name": "Nombre del mazo en español",
