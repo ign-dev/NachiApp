@@ -1,3 +1,101 @@
+const DEFAULT_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-2.5-flash-lite',
+  'gemini-2.5-flash'
+];
+
+const RETRIABLE_STATUSES = new Set([404, 429, 500, 502, 503, 504]);
+
+function getModelList() {
+  const configured = (process.env.GEMINI_MODELS || '')
+    .split(',')
+    .map(m => m.trim())
+    .filter(Boolean);
+
+  return configured.length > 0 ? configured : DEFAULT_MODELS;
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function extractParsedVocab(data) {
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const rawText = parts
+    .filter(p => !p.thought && typeof p.text === 'string')
+    .map(p => p.text)
+    .join('');
+
+  const cleaned = rawText
+    .trim()
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```$/i, '')
+    .trim();
+
+  if (!cleaned) return null;
+
+  const parsed = JSON.parse(cleaned);
+  if (!parsed || !Array.isArray(parsed.decks) || parsed.decks.length === 0) {
+    return null;
+  }
+
+  return parsed;
+}
+
+async function callGeminiModel(model, prompt, apiKey) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+  try {
+    const response = await fetch(
+      `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){model}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.7,
+            responseMimeType: 'application/json'
+          }
+        }),
+        signal: controller.signal
+      }
+    );
+
+    const data = await response.json().catch(() => ({}));
+    return { ok: response.ok, status: response.status, data };
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      return {
+        ok: false,
+        status: 504,
+        data: { error: { message: 'Tiempo de espera agotado al consultar el modelo.' } }
+      };
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function getFriendlyErrorMessage(status, apiMsg) {
+  if (status === 503) {
+    return 'El servicio de IA está con alta demanda en este momento. Intenta de nuevo en unos segundos.';
+  }
+  if (status === 429) {
+    return 'Se alcanzó el límite temporal de consultas a la IA. Espera unos segundos e intenta nuevamente.';
+  }
+  if (status === 504) {
+    return 'La IA tardó demasiado en responder. Intenta nuevamente.';
+  }
+  return apiMsg || 'Error al consultar la API de Gemini.';
+}
+
 module.exports = async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -68,46 +166,49 @@ Devuelve ÚNICAMENTE un objeto JSON válido (sin markdown ni texto extra) con es
   ]
 }`;
 
-    const response = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey
-        },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-          temperature: 0.7,
-          responseMimeType: 'application/json'
+    const models = getModelList();
+    let lastStatus = 502;
+    let lastApiMsg = '';
+
+    for (let i = 0; i < models.length; i++) {
+      const model = models[i];
+      const result = await callGeminiModel(model, prompt, apiKey);
+
+      if (result.ok) {
+        try {
+          const parsed = extractParsedVocab(result.data);
+          if (parsed) {
+            return res.status(200).json(parsed);
+          }
+          console.warn(`[/api/vocab] El modelo ${model} devolvió un JSON sin mazos válidos.`);
+          lastStatus = 502;
+          lastApiMsg = 'La IA no devolvió mazos válidos.';
+        } catch (parseErr) {
+          console.warn(`[/api/vocab] Error al parsear respuesta de ${model}:`, parseErr.message);
+          lastStatus = 502;
+          lastApiMsg = 'La IA devolvió un formato inválido.';
         }
-        })
+      } else {
+        lastStatus = result.status;
+        lastApiMsg = result.data?.error?.message || '';
+        console.warn(`[/api/vocab] Falló ${model} (${result.status}): ${lastApiMsg}`);
+
+        // Si el error no es temporal ni de disponibilidad (ej. 400 o 401/403), no conviene reintentar
+        if (!RETRIABLE_STATUSES.has(result.status)) {
+          return res.status(result.status).json({
+            error: getFriendlyErrorMessage(result.status, lastApiMsg)
+          });
+        }
       }
-    );
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      const apiMsg = data?.error?.message || 'Error al consultar la API de Gemini.';
-      return res.status(response.status).json({ error: apiMsg });
+      if (i < models.length - 1) {
+        await sleep(300);
+      }
     }
 
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const cleaned = rawText
-      .trim()
-      .replace(/^```json\s*/i, '')
-      .replace(/^```\s*/i, '')
-      .replace(/```$/i, '')
-      .trim();
-
-    const parsed = JSON.parse(cleaned);
-
-    if (!parsed || !Array.isArray(parsed.decks) || parsed.decks.length === 0) {
-      return res.status(502).json({ error: 'La IA no devolvió mazos válidos.' });
-    }
-
-    return res.status(200).json(parsed);
+    return res.status(lastStatus).json({
+      error: getFriendlyErrorMessage(lastStatus, lastApiMsg)
+    });
   } catch (err) {
     console.error('Error en /api/vocab:', err);
     return res.status(500).json({ error: 'Error interno al generar el vocabulario.' });
