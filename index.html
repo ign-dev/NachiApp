@@ -148,7 +148,7 @@
      *************************************************************************/
     const STORAGE_KEY = 'ankivocab_en_sm2_v1';
     const MS_PER_DAY = 24 * 60 * 60 * 1000;
-    const DAILY_LIMIT_OPTIONS = [10, 20, 30, 50];
+    const DAILY_LIMIT_OPTIONS = [5, 10, 15, 20];
     const VOCAB_PACK_VERSION = 4;
 
     // Temas de interés general predefinidos
@@ -562,7 +562,7 @@
     }
 
     /**
-     * Actualiza el límite diario de palabras nuevas (10, 20, 30 o 50)
+     * Actualiza el límite diario de palabras nuevas (5, 10, 15 o 20)
      * y calcula el cambio en "Nuevas" de cada mazo para reflejarlo en la UI.
      */
     function setDailyNewLimit(limit) {
