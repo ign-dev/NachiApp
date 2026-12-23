@@ -127,7 +127,7 @@ module.exports = async function handler(req, res) {
     const isExpanding = excludeWords.length > 0;
     const deckInstruction = isExpanding
       ? 'Genera 1 mazo con exactamente 15 tarjetas nuevas.'
-      : 'Genera 2 mazos temáticos con 10 tarjetas cada uno (20 tarjetas en total).';
+      : 'Genera 1 mazo completo con exactamente 20 tarjetas.';
 
     const avoidClause = isExpanding
       ? `No repitas ninguna de estas palabras o expresiones ya existentes: ${excludeWords.join(', ')}.`
